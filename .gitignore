@@ -107,3 +107,6 @@ dist
 
 # keystore
 key.json
+
+# IDE
+.idea

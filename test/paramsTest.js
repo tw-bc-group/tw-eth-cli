@@ -1,7 +1,7 @@
 const path = require('path');
 const os = require('os');
 const {expect} = require('chai');
-const {toSmallestUnit, fromSmallestUnit, parseAbi, resolvePath, resolveGasPrice} = require('../src/params');
+const {mergeOptions, toSmallestUnit, fromSmallestUnit, parseAbi, resolvePath, resolveGasPrice} = require('../src/params');
 
 describe('params', () => {
     describe('#toSmallestUnit()', () => {
@@ -57,6 +57,31 @@ describe('params', () => {
         it('rejects anything else', () => {
             expect(() => parseAbi('nope')).to.throw('abi is not valid JSON');
             expect(() => parseAbi('{}')).to.throw('abi should be a JSON array');
+        });
+    });
+
+    describe('#mergeOptions()', () => {
+        it('prefers the command line over the config file', () => {
+            const options = {from: 'a', pk: 'b', to: 'c', contract: 'd', method: 'e'};
+            const config = {fromAddress: '1', fromAddressPK: '2', toAddress: '3', contractAddress: '4', method: '5'};
+            const names = Object.keys(config);
+            expect(mergeOptions(options, config, names)).to.deep.equal({
+                fromAddress: 'a', fromAddressPK: 'b', toAddress: 'c', contractAddress: 'd', method: 'e'
+            });
+            expect(mergeOptions({}, config, names)).to.deep.equal(config);
+        });
+        it('accepts options with the same name as in the config', () => {
+            expect(mergeOptions({fromAddress: 'a'}, {fromAddress: '1'}, ['fromAddress'])).to.deep.equal({fromAddress: 'a'});
+        });
+        it('returns only the requested parameters', () => {
+            expect(mergeOptions({}, {url: 'u', password: 'p'}, ['url'])).to.deep.equal({url: 'u'});
+        });
+        it('falls back to the config for an empty option, but not for money', () => {
+            const config = {method: 'm', money: '5'};
+            expect(mergeOptions({method: '', money: ''}, config, ['method', 'money'])).to.deep.equal({method: 'm', money: ''});
+        });
+        it('parses the abi', () => {
+            expect(mergeOptions({abi: '[]'}, {}, ['abi'])).to.deep.equal({abi: []});
         });
     });
 

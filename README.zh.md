@@ -9,7 +9,7 @@
 
 `npm install tw-eth-cli -g`
 
-需要 Node.js 20.19 或更高版本。
+需要 Node.js 22.12 或更高版本。
 
 ### 2. config 文件
 
@@ -127,10 +127,29 @@ tw-eth-cli inspect -k <privateKey>
 ```
 
 
-### 17 Sign and return transaction
+### 17. Sign and return transaction
 
 ```bash
 tw-eth-cli signRawTx -m <method> -p <parameters>
 ```
 
 after get raw tx, you can use decode cmd to parse it.
+
+### 18. 调用 web3-utils
+
+`tw-eth-cli utils -m <method> -p <parameter1>,<parameter2>`
+
+```bash
+tw-eth-cli utils -m toWei -p 1.1
+tw-eth-cli utils -m toChecksumAddress -p <address>
+```
+
+> 参数都以字符串传入，可用的方法见 [web3-utils 1.x 文档](https://web3js.readthedocs.io/en/v1.10.0/web3-utils.html)
+
+### 从 1.x 升级到 2.0
+
+- 需要 Node.js 22.12 或更高版本
+- 转账必须指定金额，不再默认转 1.1
+- gasPrice 默认使用节点返回的值，以前是 0；免 gas 的链请在 config 中设置 `gasPrice: 0`
+- `decode`、`recoverTx` 的金额和 gas 以十进制显示，`keystore` 的输出结构有变化
+- 命令失败时退出码为 1，只输出一行错误
