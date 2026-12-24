@@ -1,3 +1,6 @@
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const {expect} = require('chai');
 const ethers = require('ethers');
 const {run} = require('./helpers/cli');
@@ -10,8 +13,8 @@ const TO = '0x' + '22'.repeat(20);
 const CONTRACT = '0x' + '33'.repeat(20);
 const {abi, GAS_PRICE} = fakeNode;
 
-const erc20 = new ethers.utils.Interface(abi);
-const encodeTransfer = value => erc20.functions.transfer.encode([TO, value]);
+const erc20 = new ethers.Interface(abi);
+const encodeTransfer = value => erc20.encodeFunctionData('transfer', [TO, value]);
 
 describe('cli', function () {
     this.timeout(20000);
@@ -26,8 +29,8 @@ describe('cli', function () {
 
     afterEach(() => node.stop());
 
-    async function runOk(args, cfg = config) {
-        const result = await run(args, cfg);
+    async function runOk(args, ...rest) {
+        const result = await run(args, rest.length ? rest[0] : config);
         expect(result.code, result.output).to.equal(0);
         return result.output;
     }
@@ -41,14 +44,14 @@ describe('cli', function () {
             expect(tx.to).to.equal(TO);
             expect(tx.value.toString()).to.equal('1100000000000000000');
             expect(tx.data).to.equal('0x');
-            expect(tx.gasPrice.toNumber()).to.equal(GAS_PRICE);
-            expect(tx.gasLimit.toNumber()).to.equal(210000);
+            expect(tx.gasPrice).to.equal(BigInt(GAS_PRICE));
+            expect(tx.gasLimit).to.equal(210000n);
         });
 
         it('uses gasPrice and gasLimit from the config, including a gas price of 0', async () => {
             await runOk(['transferEth', '-m', '1'], {...config, gasPrice: 0, gasLimit: 21000});
-            expect(node.sent[0].gasPrice.toNumber()).to.equal(0);
-            expect(node.sent[0].gasLimit.toNumber()).to.equal(21000);
+            expect(node.sent[0].gasPrice).to.equal(0n);
+            expect(node.sent[0].gasLimit).to.equal(21000n);
             expect(node.calls).to.not.include('eth_gasPrice');
         });
     });
@@ -79,8 +82,8 @@ describe('cli', function () {
                 const [tx] = node.sent;
                 expect(tx.to).to.equal(CONTRACT);
                 expect(tx.data).to.equal(encodeTransfer(value));
-                expect(tx.gasPrice.toNumber()).to.equal(3);
-                expect(tx.gasLimit.toNumber()).to.equal(60000);
+                expect(tx.gasPrice).to.equal(3n);
+                expect(tx.gasLimit).to.equal(60000n);
             });
         });
     });
@@ -105,7 +108,7 @@ describe('cli', function () {
         it('signRawTx signs without sending', async () => {
             const output = await runOk(['signRawTx', '-f', FROM, '-k', PK, ...options, '-m', 'transfer', '-p', `${TO},5`], {url: node.url});
             const raw = output.match(/"rawTransaction": "(0x[0-9a-f]+)"/)[1];
-            expect(ethers.utils.parseTransaction(raw).data).to.equal(encodeTransfer('5'));
+            expect(ethers.Transaction.from(raw).data).to.equal(encodeTransfer('5'));
             expect(node.sent).to.deep.equal([]);
         });
 
@@ -123,7 +126,7 @@ describe('cli', function () {
 
     describe('without abi', () => {
         it('decode shows the transaction', async () => {
-            const raw = await new ethers.Wallet(PK).sign({to: TO, value: 5, data: encodeTransfer('5')});
+            const raw = await new ethers.Wallet(PK).signTransaction({type: 0, to: TO, value: 5, data: encodeTransfer('5')});
             const output = await runOk(['decode', '-r', raw], {});
             expect(output).to.include(FROM);
             expect(output).to.not.include('decoded data');
@@ -147,6 +150,81 @@ describe('cli', function () {
         it('skips other addresses', async () => {
             expect(count(await runOk(['getBlockTxs', '-s', '9', '-e', '10', '-f', CONTRACT], {url: node.url}))).to.equal(0);
         });
+    });
+
+    it('getTx fails for an unknown transaction', async () => {
+        node.methods.eth_getTransactionByHash = () => null;
+        const {code, output} = await run(['getTx', '--hash', '0x' + 'ab'.repeat(32)], config);
+        expect(code).to.equal(1);
+        expect(output).to.include('not found');
+    });
+
+    describe('failures exit with 1', () => {
+        it('reverted transaction', async () => {
+            node.receipt.status = '0x0';
+            const {code, output} = await run(['transferEth', '-m', '1'], config);
+            expect(code).to.equal(1);
+            expect(output).to.include('Transaction has been reverted by the EVM');
+        });
+
+        it('error returned by the node', async () => {
+            delete node.methods.eth_sendRawTransaction;
+            const {code, output} = await run(['transferEth', '-m', '1'], config);
+            expect(code).to.equal(1);
+            expect(output).to.include('eth_sendRawTransaction is not supported by the fake node');
+        });
+
+        it('missing recipient', async () => {
+            const {code, output} = await run(['transferEth', '-m', '1'], {...config, toAddress: undefined});
+            expect(code).to.equal(1);
+            expect(output).to.include('to address is required');
+            expect(node.sent).to.deep.equal([]);
+        });
+
+        ['http', 'ws'].forEach(scheme => {
+            it(`node is down, ${scheme}`, async () => {
+                const {code, output} = await run(['balanceOf'], {...config, url: `${scheme}://127.0.0.1:1`});
+                expect(code).to.equal(1);
+                expect(output).to.include('ECONNREFUSED');
+            });
+        });
+    });
+
+    it('pool asks for the requested part', async () => {
+        node.methods.txpool_status = () => ({pending: '0x1'});
+        expect(await runOk(['pool', '-c', 'status'])).to.include('"pending": "0x1"');
+    });
+
+    it('inspect derives public keys and address', async () => {
+        const output = await runOk(['inspect', '-k', PK], undefined);
+        expect(output).to.include('"compressedPublicKey": "0x034f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa"');
+        expect(output).to.include(`"address": "${FROM}"`);
+    });
+
+    it('keystore shows the private key', async () => {
+        const file = path.join(os.tmpdir(), `tw-eth-cli-keystore-${process.pid}.json`);
+        fs.writeFileSync(file, ethers.encryptKeystoreJsonSync({address: FROM, privateKey: PK}, 'secret', {scrypt: {N: 2, r: 8, p: 1}}));
+        try {
+            expect(await runOk(['keystore', '-f', file, '-p', 'secret'], undefined)).to.include(PK);
+        } finally {
+            fs.unlinkSync(file);
+        }
+    });
+
+    it('utils calls web3-utils', async () => {
+        expect(await runOk(['utils', '-m', 'toWei', '-p', '1.1'], undefined)).to.include('data: "1100000000000000000"');
+    });
+
+    it('recover returns the address which signed', async () => {
+        const signature = await new ethers.Wallet(PK).signMessage('hi');
+        expect(await runOk(['recover', '-m', 'hi', '-s', signature], undefined)).to.include(`address : ${FROM}`);
+    });
+
+    it('recoverTx returns the address which signed', async () => {
+        const raw = await new ethers.Wallet(PK).signTransaction({type: 0, chainId: 1337, to: TO, value: 5});
+        const output = await runOk(['recoverTx', '-r', raw], {});
+        expect(output).to.include(`address : ${FROM}`);
+        expect(output).to.include('"chainId": 1337');
     });
 
     it('sign does not print the private key', async () => {

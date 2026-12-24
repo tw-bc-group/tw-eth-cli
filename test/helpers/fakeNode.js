@@ -1,11 +1,8 @@
 const http = require('http');
-const ethers = require('ethers');
-const Web3 = require('web3');
+const {AbiCoder, Transaction, id: keccak, parseEther, toQuantity} = require('ethers');
 
-const web3 = new Web3();
-const word = value => web3.utils.padLeft(web3.utils.toHex(value), 64).slice(2);
-const string = value => word(32) + word(value.length) + Buffer.from(value).toString('hex').padEnd(64, '0');
-const selector = signature => web3.utils.keccak256(signature).slice(0, 10);
+const encode = (type, value) => AbiCoder.defaultAbiCoder().encode([type], [value]);
+const selector = signature => keccak(signature).slice(0, 10);
 
 const HASH = '0x' + 'ab'.repeat(32);
 const BLOCK_HASH = '0x' + 'cd'.repeat(32);
@@ -29,6 +26,7 @@ exports.abi = [
 /**
  * A minimal JSON-RPC node holding one ERC20 token with 18 decimals.
  * `calls` records every method, `sent` every transaction submitted to the node.
+ * Change `methods` and `receipt` to make it answer differently.
  */
 exports.start = async function ({from, to}) {
     const calls = [];
@@ -42,22 +40,22 @@ exports.start = async function ({from, to}) {
         from, to, value: '0x0', gas: '0x5208', gasPrice: '0x0', input: '0x'
     };
     const tokenCalls = {
-        [selector('decimals()')]: word(18),
-        [selector('name()')]: string('Token'),
-        [selector('symbol()')]: string('TKN'),
-        [selector('balanceOf(address)')]: word(web3.utils.toWei('5'))
+        [selector('decimals()')]: encode('uint8', 18),
+        [selector('name()')]: encode('string', 'Token'),
+        [selector('symbol()')]: encode('string', 'TKN'),
+        [selector('balanceOf(address)')]: encode('uint256', parseEther('5'))
     };
     const methods = {
         eth_chainId: () => '0x1',
         net_version: () => '1',
-        eth_gasPrice: () => web3.utils.toHex(exports.GAS_PRICE),
+        eth_gasPrice: () => toQuantity(exports.GAS_PRICE),
         eth_blockNumber: () => '0xa',
         eth_getTransactionCount: () => '0x0',
-        eth_getBalance: () => web3.utils.toHex(web3.utils.toWei('2')),
-        eth_call: ([{data}]) => '0x' + tokenCalls[data.slice(0, 10)],
+        eth_getBalance: () => toQuantity(parseEther('2')),
+        eth_call: ([{data}]) => tokenCalls[data.slice(0, 10)],
         personal_unlockAccount: () => true,
         eth_sendRawTransaction: ([raw]) => {
-            sent.push(ethers.utils.parseTransaction(raw));
+            sent.push(Transaction.from(raw));
             return HASH;
         },
         eth_sendTransaction: ([tx]) => {
@@ -68,7 +66,7 @@ exports.start = async function ({from, to}) {
         eth_getTransactionByHash: () => transaction,
         eth_getBlockByNumber: ([number]) => ({
             number, hash: BLOCK_HASH, difficulty: '0x0', totalDifficulty: '0x0', gasLimit: '0x0', gasUsed: '0x0',
-            size: '0x0', timestamp: '0x0', transactions: [transaction]
+            size: '0x0', timestamp: '0x18bcfe56800fffff' /* quorum raft: nanoseconds */, transactions: [transaction]
         })
     };
 
@@ -89,6 +87,8 @@ exports.start = async function ({from, to}) {
     return {
         calls,
         sent,
+        methods,
+        receipt,
         url: `http://127.0.0.1:${server.address().port}`,
         stop: () => new Promise(resolve => server.close(resolve))
     };

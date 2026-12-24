@@ -11,6 +11,7 @@ const decodeUtil = require('./decodeTxRaw');
 const txUtil = require('./getTransaction');
 const inspect = require('./inspects');
 const signUtil = require('./signData');
+const {connect, closeAll} = require('./client');
 const {parseAbi, resolvePath} = require('./params');
 
 const version = require('../package.json').version;
@@ -190,7 +191,7 @@ program
 program.parseAsync(process.argv).catch(e => {
     console.error(`Error: ${e.message}`);
     process.exitCode = 1;
-});
+}).finally(closeAll);
 
 function readConfig(configName = "~/tw-eth-cli-config.js") {
     let config = {};
@@ -213,9 +214,7 @@ async function callWeb3Recover(cmdObj) {
 
     console.log("\n--------------callWeb3Recover--------------\n");
     console.log(`callWeb3Recover command called - signature: ${signature}, message: ${message}\n`);
-    const Web3 = require("web3");
-    const web3 = new Web3(config.url);
-    await signUtil.recover({web3, signature, message});
+    await signUtil.recover({signature, message});
 }
 
 async function callWeb3Sign(cmdObj) {
@@ -230,9 +229,7 @@ async function callWeb3Sign(cmdObj) {
 
     console.log("\n--------------callWeb3Sign--------------\n");
     console.log(`callWeb3Sign command called - message: ${message}\n`);
-    const Web3 = require("web3");
-    const web3 = new Web3(config.url);
-    await signUtil.sign({web3, privateKey, message});
+    await signUtil.sign({privateKey, message});
 }
 
 async function importKeyStore(cmdObj) {
@@ -243,14 +240,10 @@ async function importKeyStore(cmdObj) {
         filePath = path.normalize(untildify(path.join(process.cwd(), file)));
     }
     console.log(`importKeyStore path: ${filePath}`);
-    const Web3 = require("web3");
-    const web3 = new Web3(config.url);
-    const raw = fs.readFileSync(filePath);
-    let keystoreJsonV3 = JSON.parse(raw);
-    let decryptedAccount = web3.eth.accounts.decrypt(keystoreJsonV3, password);
-    const ethers = require('ethers');
-    const wallet = new ethers.Wallet(decryptedAccount.privateKey);
-    console.log(`wallet：${JSON.stringify(wallet)}`);
+    const {Wallet} = require('ethers');
+    const {address, privateKey, signingKey} = Wallet.fromEncryptedJsonSync(fs.readFileSync(filePath, 'utf8'), password);
+    const {publicKey, compressedPublicKey} = signingKey;
+    console.log(`wallet：${JSON.stringify({address, privateKey, publicKey, compressedPublicKey})}`);
 }
 
 async function balanceOf(cmdObj) {
@@ -269,32 +262,22 @@ async function balanceOf(cmdObj) {
 
     console.log("\n--------------balanceOf--------------\n");
     console.log(`balanceOf command called - fromAddress: ${fromAddress}, contractAddress: ${contractAddress}\n`);
-    const Web3 = require("web3");
-    const web3 = new Web3(config.url);
-    await transferUtil.balanceOf(web3, fromAddress, contractAddress, abi)
+    const client = connect(config.url);
+    await transferUtil.balanceOf(client, fromAddress, contractAddress, abi)
 }
 
 async function recoverTx(cmdObj) {
-    let {raw, url, config: configName} = cmdObj;
+    let {raw, config: configName} = cmdObj;
     const config = readConfig(configName);
     if (!raw) {
         raw = config.raw;
     }
-    if (!url) {
-        url = config.url;
-    }
 
     console.log("\n--------------recoverTx--------------\n");
     console.log(`recoverTx command called - raw: ${raw}\n`);
-    const Web3 = require("web3");
-    const web3 = new Web3(url);
-
-    const ethers = require('ethers');
-    const tx = ethers.utils.parseTransaction(raw);
+    const tx = decodeUtil.parse(raw);
     console.log(`decoded Tx: ${JSON.stringify(tx, null, 4)}`);
-
-    const addr = web3.eth.accounts.recoverTransaction(raw);
-    console.log(`address : ${addr}`);
+    console.log(`address : ${tx.from}`);
 }
 
 async function txPool(cmdObj) {
@@ -308,36 +291,8 @@ async function txPool(cmdObj) {
     }
     console.log("\n--------------txPool--------------\n");
     console.log(`txPool command called - cmd: ${cmd}, url: ${url}\n`);
-    const Web3 = require("web3");
-    const web3 = new Web3(url);
-    web3.eth.extend({
-        property: 'txpool',
-        methods: [{
-            name: 'content',
-            call: 'txpool_content'
-        }, {
-            name: 'inspect',
-            call: 'txpool_inspect'
-        }, {
-            name: 'status',
-            call: 'txpool_status'
-        }]
-    });
-
-    let ret;
-    switch (cmd) {
-        case "content":
-            ret = await web3.eth.txpool.content();
-            break;
-        case "inspect":
-            ret = await web3.eth.txpool.inspect();
-            break;
-        case "status":
-            ret = await web3.eth.txpool.status();
-            break;
-        default:
-            ret = await web3.eth.txpool.content();
-    }
+    const method = ["content", "inspect", "status"].includes(cmd) ? cmd : "content";
+    const ret = await connect(url).send(`txpool_${method}`);
     console.log(JSON.stringify(ret, null, 4));
 }
 
@@ -359,9 +314,8 @@ async function getBlockTxs(cmdObj) {
     abi = parseAbi(abi);
     console.log("\n--------------get block transactions--------------\n");
     console.log(`getBlockTxs command called - start: ${start}, end: ${end}, filterAddress: ${filterAddress}, abi length: ${abi ? abi.length : 0}\n`);
-    const Web3 = require("web3");
-    const web3 = new Web3(config.url);
-    await txUtil.getBlockTxs(web3, start, end, filterAddress, abi);
+    const client = connect(config.url);
+    await txUtil.getBlockTxs(client, start, end, filterAddress, abi);
 }
 
 async function getTx(cmdObj) {
@@ -376,9 +330,8 @@ async function getTx(cmdObj) {
     abi = parseAbi(abi);
     console.log("\n--------------get transaction by hash--------------\n");
     console.log(`getTx command called - raw: ${hash}, abi length: ${abi ? abi.length : 0}\n`);
-    const Web3 = require("web3");
-    const web3 = new Web3(config.url);
-    await txUtil.getTxHash(web3, hash, abi);
+    const client = connect(config.url);
+    await txUtil.getTxHash(client, hash, abi);
 }
 
 function decode(cmdObj) {
@@ -395,16 +348,14 @@ function decode(cmdObj) {
     console.log("\n--------------decode--------------\n");
     console.log(`decode command called - raw: ${raw}, abi length: ${abi ? abi.length : 0}\n`);
 
-    decodeUtil(raw, abi);
+    decodeUtil.decode(raw, abi);
 }
 
 async function callWeb3(cmdObj) {
     let {method, parameters} = cmdObj;
     console.log("\n--------------callWeb3--------------\n");
-    const Web3 = require("web3");
-    const web3 = new Web3();
     await callWeb3Utils.callWeb3Utils({
-        web3,
+        web3Utils: require('web3-utils'),
         method,
         parameters
     });
@@ -430,13 +381,12 @@ async function signRawTx(cmdObj) {
     }
     abi = parseAbi(abi);
 
-    const Web3 = require("web3");
-    const web3 = new Web3(config.url);
+    const client = connect(config.url);
 
     console.log("\n--------------signRawTx--------------\n");
 
     await callContractUtil.signRawTx({
-        web3,
+        client,
         contractAddress,
         method,
         fromAddress,
@@ -468,13 +418,12 @@ async function callContract(cmdObj) {
     }
     abi = parseAbi(abi);
 
-    const Web3 = require("web3");
-    const web3 = new Web3(config.url);
+    const client = connect(config.url);
 
     console.log("\n--------------callContract--------------\n");
 
     await callContractUtil.callContract({
-        web3,
+        client,
         contractAddress,
         method,
         fromAddress,
@@ -506,13 +455,12 @@ async function callContractReturnValue(cmdObj) {
     }
     abi = parseAbi(abi);
 
-    const Web3 = require("web3");
-    const web3 = new Web3(config.url);
+    const client = connect(config.url);
 
     console.log("\n--------------callContract--------------\n");
 
     await callContractUtil.callContractReturnValue({
-        web3,
+        client,
         contractAddress,
         method,
         fromAddress,
@@ -540,13 +488,12 @@ async function transferEth(cmdObj) {
         fromAddressPK = config.fromAddressPK;
     }
 
-    const Web3 = require("web3");
-    const web3 = new Web3(config.url);
+    const client = connect(config.url);
 
     console.log("\n--------------Transfer ETH--------------\n");
     console.log(`transfer command called - fromAddress: ${fromAddress}, toAddress: ${toAddress}, money: ${money}`);
 
-    await transferEthUtil.transferEth({web3, fromAddress, fromAddressPK, toAddress, money, gasPrice: config.gasPrice, gasLimit: config.gasLimit});
+    await transferEthUtil.transferEth({client, fromAddress, fromAddressPK, toAddress, money, gasPrice: config.gasPrice, gasLimit: config.gasLimit});
 }
 
 async function transferEthWithPassword(cmdObj) {
@@ -566,13 +513,12 @@ async function transferEthWithPassword(cmdObj) {
         money = config.money;
     }
 
-    const Web3 = require("web3");
-    const web3 = new Web3(config.url);
+    const client = connect(config.url);
 
     console.log("\n--------------Transfer ETH By Personal Account--------------\n");
     console.log(`transfer command called - fromAddress: ${fromAddress}, toAddress: ${toAddress}, money: ${money}, config.url: ${config.url}`);
 
-    await transferEthUtil.transferEthByPersonalAccount({web3, fromAddress, toAddress, money, password, gasPrice: config.gasPrice, gasLimit: config.gasLimit});
+    await transferEthUtil.transferEthByPersonalAccount({client, fromAddress, toAddress, money, password, gasPrice: config.gasPrice, gasLimit: config.gasLimit});
 }
 
 async function transfer(cmdObj) {
@@ -601,13 +547,12 @@ async function transfer(cmdObj) {
         fromAddressPK = config.fromAddressPK;
     }
 
-    const Web3 = require("web3");
-    const web3 = new Web3(config.url);
+    const client = connect(config.url);
 
     console.log("\n--------------Transfer--------------\n");
     console.log(`transfer command called - contractAddress: ${contractAddress}, fromAddress: ${fromAddress}, toAddress: ${toAddress}, money: ${money}`);
 
-    await transferUtil.transfer(web3, contractAddress, fromAddress, fromAddressPK, toAddress, abi, money, config.gasPrice, config.gasLimit);
+    await transferUtil.transfer({client, contractAddress, fromAddress, fromAddressPK, toAddress, abi, money, gasPrice: config.gasPrice, gasLimit: config.gasLimit});
 }
 
 async function transferWithPassword(cmdObj) {
@@ -637,13 +582,12 @@ async function transferWithPassword(cmdObj) {
         fromAddressPK = config.fromAddressPK;
     }
 
-    const Web3 = require("web3");
-    const web3 = new Web3(config.url);
+    const client = connect(config.url);
 
     console.log("\n--------------Transfer By Personal Account--------------\n");
     console.log(`transfer command called - contractAddress: ${contractAddress}, fromAddress: ${fromAddress}, toAddress: ${toAddress}, money: ${money}`);
 
-    await transferUtil.transferByPersonalAccount(web3, contractAddress, fromAddress, toAddress, abi, money, password, config.gasPrice, config.gasLimit);
+    await transferUtil.transferByPersonalAccount({client, contractAddress, fromAddress, toAddress, abi, money, password, gasPrice: config.gasPrice, gasLimit: config.gasLimit});
 }
 
 function privateKeyToPublicKey(cmdObj) {

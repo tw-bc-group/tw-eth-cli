@@ -1,8 +1,11 @@
-const {resolveGasPrice, toSmallestUnit} = require('./params');
+const {fromSmallestUnit, toSmallestUnit} = require('./params');
+const {sendFromNode, sendSigned, signTransaction, unlock} = require('./transaction');
+
+const getEther = async (client, address) => fromSmallestUnit(await client.getBalance(address), 18);
 
 exports.transferEthByPersonalAccount = async function (
     {
-        web3,
+        client,
         fromAddress,
         toAddress,
         money,
@@ -12,30 +15,15 @@ exports.transferEthByPersonalAccount = async function (
     }) {
     const value = toSmallestUnit(money, 18);
 
-    let unlock = await web3.eth.personal.unlockAccount(fromAddress, password, 600);
-    console.log(`unlock ${fromAddress} : ${unlock}`);
-
-    const beforeBalance = await web3.eth.getBalance(fromAddress);
-    console.log(`beforeBalance: ${web3.utils.fromWei(beforeBalance)}`);
-    const nonce = await web3.eth.getTransactionCount(fromAddress);
-
-    const receipt = await web3.eth.sendTransaction({
-        from: fromAddress,
-        to: toAddress,
-        value,
-        gasPrice: web3.utils.toHex(await resolveGasPrice(web3, gasPrice)),
-        gasLimit: web3.utils.toHex(gasLimit),
-        nonce
-    });
-    const afterBalanceFrom = await web3.eth.getBalance(fromAddress);
-    const afterBalanceTo = await web3.eth.getBalance(toAddress);
-    console.log(`afterBalanceFrom:${web3.utils.fromWei(afterBalanceFrom)}, afterBalanceTo:${web3.utils.fromWei(afterBalanceTo)}`);
-    console.log(`Receipt: ${JSON.stringify(receipt, null, 4)}`);
+    await unlock(client, fromAddress, password);
+    console.log(`beforeBalance: ${await getEther(client, fromAddress)}`);
+    const receipt = await sendFromNode(client, {fromAddress, to: toAddress, value, gasPrice, gasLimit});
+    await report(client, fromAddress, toAddress, receipt);
 };
 
 exports.transferEth = async function (
     {
-        web3,
+        client,
         fromAddress,
         fromAddressPK,
         toAddress,
@@ -44,19 +32,13 @@ exports.transferEth = async function (
         gasLimit = 210000
     }) {
     const value = toSmallestUnit(money, 18);
-    const nonce = await web3.eth.getTransactionCount(fromAddress);
-    const tx = await web3.eth.accounts.signTransaction({
-        nonce: web3.utils.toHex(nonce),
-        to: toAddress,
-        value,
-        gasPrice: web3.utils.toHex(await resolveGasPrice(web3, gasPrice)),
-        gasLimit: web3.utils.toHex(gasLimit)
-    }, fromAddressPK);
-    const beforeBalance = await web3.eth.getBalance(fromAddress);
-    console.log(`beforeBalance: ${web3.utils.fromWei(beforeBalance)}`);
-    const receipt = await web3.eth.sendSignedTransaction(tx.rawTransaction);
-    const afterBalanceFrom = await web3.eth.getBalance(fromAddress);
-    const afterBalanceTo = await web3.eth.getBalance(toAddress);
-    console.log(`afterBalanceFrom:${web3.utils.fromWei(afterBalanceFrom)}, afterBalanceTo:${web3.utils.fromWei(afterBalanceTo)}`);
-    console.log(`Receipt: ${JSON.stringify(receipt, null, 4)}`);
+    const tx = await signTransaction(client, {fromAddress, fromAddressPK, to: toAddress, value, gasPrice, gasLimit});
+    console.log(`beforeBalance: ${await getEther(client, fromAddress)}`);
+    const receipt = await sendSigned(client, tx);
+    await report(client, fromAddress, toAddress, receipt);
 };
+
+async function report(client, fromAddress, toAddress, receipt) {
+    console.log(`afterBalanceFrom:${await getEther(client, fromAddress)}, afterBalanceTo:${await getEther(client, toAddress)}`);
+    console.log(`Receipt: ${JSON.stringify(receipt, null, 4)}`);
+}

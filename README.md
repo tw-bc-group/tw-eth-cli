@@ -2,7 +2,7 @@
 
 English / [中文](./README.zh.md)
 
-- This command wrapper web3.js and introduce simple cli commands to query balance and call contract with ETH, quorum, etc...
+- This command wraps ethers.js and introduces simple cli commands to query balance and call contract with ETH, quorum, etc...
 - Put long parameters in the config file, such as abi, private key, etc...
 - The parameters fill in the console have a higher priority. 
 
@@ -10,13 +10,15 @@ English / [中文](./README.zh.md)
 
 `npm install tw-eth-cli -g`
 
+Node.js 20.19 or later is required.
+
 ### 2. config
 
 default config path is `~/tw-eth-cli-config.js`
 
 | config | comment |
 | --- | --- |
-| url | url of web3.js |
+| url | url of the node, http(s) or ws(s) |
 | fromAddress | from Address, used in transfer |
 | toAddress | to Address, used in transfer |
 | fromAddressPK | from Address private key, sign a transaction |

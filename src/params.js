@@ -1,5 +1,6 @@
 const path = require('path');
 const untildify = require('untildify');
+const {formatUnits} = require('ethers');
 
 /**
  * Convert a decimal amount to its smallest unit with string arithmetic only, so no precision is lost.
@@ -22,6 +23,13 @@ exports.toSmallestUnit = function (money, decimals) {
         throw new Error(`invalid money: ${value} has more than ${places} decimal places`);
     }
     return (whole + significant.padEnd(places, '0')).replace(/^0+(?=\d)/, '');
+};
+
+/**
+ * The reverse of toSmallestUnit, without a trailing ".0".
+ */
+exports.fromSmallestUnit = function (value, decimals) {
+    return formatUnits(value, Number(decimals)).replace(/\.0$/, '');
 };
 
 /**
@@ -53,9 +61,9 @@ exports.resolvePath = function (file) {
 /**
  * Use the configured gas price (0 is valid, e.g. for quorum), otherwise ask the node.
  */
-exports.resolveGasPrice = async function (web3, gasPrice) {
+exports.resolveGasPrice = async function (client, gasPrice) {
     if (gasPrice === undefined || gasPrice === null) {
-        return web3.eth.getGasPrice();
+        return client.getGasPrice();
     }
     return gasPrice;
 };

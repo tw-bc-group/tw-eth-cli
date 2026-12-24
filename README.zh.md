@@ -9,13 +9,15 @@
 
 `npm install tw-eth-cli -g`
 
+需要 Node.js 20.19 或更高版本。
+
 ### 2. config 文件
 
 默认读取的 config 路径为 `~/tw-eth-cli-config.js`
 
 | config | comment |
 | --- | --- |
-| url | web3.js 的 url 参数， 必填项 |
+| url | 节点地址，支持 http(s) 和 ws(s)，必填项 |
 | fromAddress | from Address, 在 transfer 等命令中用到 |
 | toAddress | to Address, 在 transfer 等命令中用到 |
 | fromAddressPK | from Address private key, 用来签名 |
