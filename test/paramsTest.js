@@ -90,6 +90,9 @@ describe('params', () => {
         expect(resolvePath('b.js')).to.equal(path.join(process.cwd(), 'b.js'));
         expect(resolvePath('~/b.js')).to.equal(path.join(os.homedir(), 'b.js'));
         expect(resolvePath(absolute)).to.equal(absolute);
+        expect(resolvePath('~')).to.equal(os.homedir());
+        expect(resolvePath('~other/b.js')).to.equal(path.join(process.cwd(), '~other/b.js'));
+        expect(resolvePath('a/~/b.js')).to.equal(path.join(process.cwd(), 'a/~/b.js'));
     });
 
     it('#resolveGasPrice() only asks the node when nothing is configured', async () => {
