@@ -1,5 +1,5 @@
+const os = require('os');
 const path = require('path');
-const untildify = require('untildify');
 const {formatUnits} = require('ethers');
 
 /**
@@ -75,7 +75,7 @@ exports.mergeOptions = function (options, config, names) {
  * Resolve ~ and paths relative to the current directory.
  */
 exports.resolvePath = function (file) {
-    return path.resolve(untildify(file));
+    return path.resolve(file.replace(/^~(?=$|[/\\])/, () => os.homedir()));
 };
 
 /**
