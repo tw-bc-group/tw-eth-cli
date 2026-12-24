@@ -1,11 +1,19 @@
-exports.sign = async function sign({web3, privateKey, message = "hello world"}) {
-    const hash = web3.eth.accounts.hashMessage(message);
-    console.log(`hash : ${hash}`);
-    const signature = web3.eth.accounts.sign(message, privateKey);
-    console.log(`signature : ${JSON.stringify(signature, null, 4)}`);
+const {Wallet, getBytes, hashMessage, isHexString, toQuantity, Signature, verifyMessage} = require('ethers');
+
+// a message in hex is signed as bytes, anything else as text
+const toMessage = message => isHexString(message) ? getBytes(message) : message;
+
+exports.sign = async function sign({privateKey, message = "hello world"}) {
+    if (!privateKey) {
+        throw new Error('private key is required, set it with -k <privateKey> or "privateKey" in the config file');
+    }
+    const messageHash = hashMessage(toMessage(message));
+    console.log(`hash : ${messageHash}`);
+    const signature = await new Wallet(privateKey).signMessage(toMessage(message));
+    const {v, r, s} = Signature.from(signature);
+    console.log(`signature : ${JSON.stringify({message, messageHash, v: toQuantity(v), r, s, signature}, null, 4)}`);
 };
 
-exports.recover = async function recover({web3, signature, message = "hello world"}) {
-    const address = web3.eth.accounts.recover(message, signature);
-    console.log(`address : ${address}`);
+exports.recover = async function recover({signature, message = "hello world"}) {
+    console.log(`address : ${verifyMessage(toMessage(message), signature)}`);
 };

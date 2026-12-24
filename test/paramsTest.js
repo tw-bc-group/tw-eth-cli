@@ -1,7 +1,7 @@
 const path = require('path');
 const os = require('os');
 const {expect} = require('chai');
-const {toSmallestUnit, parseAbi, resolvePath, resolveGasPrice} = require('../src/params');
+const {toSmallestUnit, fromSmallestUnit, parseAbi, resolvePath, resolveGasPrice} = require('../src/params');
 
 describe('params', () => {
     describe('#toSmallestUnit()', () => {
@@ -39,6 +39,12 @@ describe('params', () => {
         });
     });
 
+    it('#fromSmallestUnit() shows whole numbers without a decimal point', () => {
+        expect(fromSmallestUnit('5000000', 6)).to.equal('5');
+        expect(fromSmallestUnit(123456123456789012345678n, 18)).to.equal('123456.123456789012345678');
+        expect(fromSmallestUnit('7', '0')).to.equal('7');
+    });
+
     describe('#parseAbi()', () => {
         it('parses JSON from the command line', () => {
             expect(parseAbi('[{"name":"a"}]')).to.deep.equal([{name: 'a'}]);
@@ -62,9 +68,9 @@ describe('params', () => {
     });
 
     it('#resolveGasPrice() only asks the node when nothing is configured', async () => {
-        const web3 = {eth: {getGasPrice: async () => '7'}};
-        expect(await resolveGasPrice(web3, undefined)).to.equal('7');
-        expect(await resolveGasPrice(web3, 0)).to.equal(0);
-        expect(await resolveGasPrice(web3, 5)).to.equal(5);
+        const client = {getGasPrice: async () => 7n};
+        expect(await resolveGasPrice(client, undefined)).to.equal(7n);
+        expect(await resolveGasPrice(client, 0)).to.equal(0);
+        expect(await resolveGasPrice(client, 5)).to.equal(5);
     });
 });

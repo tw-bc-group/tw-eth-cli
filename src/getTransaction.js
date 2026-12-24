@@ -1,15 +1,20 @@
-async function getTxHash(web3, hash, abi) {
-    const tx =  await web3.eth.getTransaction(hash);
-    console.log(`tx : ${JSON.stringify(tx, null, 4)}`);
-    const input = web3.utils.toAscii(tx.input);
+const {toQuantity} = require('ethers');
+const {decodeLogs} = require('./abi');
+const {formatReceipt, formatTransaction} = require('./client');
+
+async function getTxHash(client, hash, abi) {
+    const tx = await client.send('eth_getTransactionByHash', [hash]);
+    if (!tx) {
+        throw new Error(`transaction ${hash} not found`);
+    }
+    console.log(`tx : ${JSON.stringify(formatTransaction(tx), null, 4)}`);
+    const input = Buffer.from(tx.input.slice(2), 'hex').toString('latin1');
     console.log(`input : ${JSON.stringify(input, null, 4)}`);
-    const receipt = await web3.eth.getTransactionReceipt(hash);
+    const receipt = formatReceipt(await client.send('eth_getTransactionReceipt', [hash]));
     console.log(`receipt : ${JSON.stringify(receipt, null, 4)}`);
     if (abi && receipt && receipt.logs) {
-        const abiDecoder = require('abi-decoder');
-        abiDecoder.addABI(abi);
-        const decodedLogs = abiDecoder.decodeLogs(receipt.logs);
-        if (decodedLogs && decodedLogs.length > 0) {
+        const decodedLogs = decodeLogs(abi, receipt.logs);
+        if (decodedLogs.length > 0) {
             console.log(`receipt.logs : ${JSON.stringify(decodedLogs, null, 4)}\n`);
         }
     }
@@ -17,13 +22,13 @@ async function getTxHash(web3, hash, abi) {
 
 exports.getTxHash = getTxHash;
 
-exports.getBlockTxs = async function getBlockTxs(web3, startBlockNumber, endBlockNumber, filterAddress, abi) {
+exports.getBlockTxs = async function getBlockTxs(client, startBlockNumber, endBlockNumber, filterAddress, abi) {
     if (endBlockNumber == null) {
-        endBlockNumber = await web3.eth.getBlockNumber();
+        endBlockNumber = await client.getBlockNumber();
         console.log("Using endBlockNumber: " + endBlockNumber);
     }
     if (startBlockNumber == null) {
-        startBlockNumber = endBlockNumber - 100;
+        startBlockNumber = Math.max(endBlockNumber - 100, 0);
         console.log("Using startBlockNumber: " + startBlockNumber);
     }
     // block numbers from the command line are strings, compare them as numbers
@@ -34,13 +39,13 @@ exports.getBlockTxs = async function getBlockTxs(web3, startBlockNumber, endBloc
         if (i % 1000 === 0) {
             console.log("Searching block " + i);
         }
-        const block = await web3.eth.getBlock(i, true);
+        const block = await client.send('eth_getBlockByNumber', [toQuantity(i), true]);
         if (block != null && block.transactions != null) {
             for (const e of block.transactions) {
                 if (!filter || [e.from, e.to].some(address => address && address.toLowerCase() === filter)) {
-                    await getTxHash(web3, e.hash, abi);
+                    await getTxHash(client, e.hash, abi);
                 }
             }
         }
     }
-}
+};

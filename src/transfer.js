@@ -1,98 +1,87 @@
-const {resolveGasPrice, toSmallestUnit} = require('./params');
+const {encodeCall} = require('./abi');
+const {readContract} = require('./callContract');
+const {fromSmallestUnit, toSmallestUnit} = require('./params');
+const {sendFromNode, sendSigned, signTransaction, unlock} = require('./transaction');
 
 /**
  * transfer By Personal Account, you should confirm account in your geth
- * @param web3
- * @param contractAddress
- * @param fromAddress
- * @param toAddress
- * @param abi
- * @param money
- * @param password
- * @param gasPrice
- * @param gasLimit
- * @returns {Promise<void>}
  */
-exports.transferByPersonalAccount = async function transfer(web3, contractAddress, fromAddress, toAddress, abi, money, password = "", gasPrice, gasLimit = 210000) {
-    const erc20Contract = new web3.eth.Contract(abi, contractAddress, {from: fromAddress});
-    const adjustMoney = await CalcMoney(erc20Contract, money);
+exports.transferByPersonalAccount = async function (
+    {
+        client,
+        contractAddress,
+        fromAddress,
+        toAddress,
+        abi,
+        money,
+        password = "",
+        gasPrice,
+        gasLimit = 210000
+    }) {
+    const token = {client, contractAddress, abi};
+    const data = await encodeTransfer(token, toAddress, money);
+    await balance(token, fromAddress);
 
-    await balance(erc20Contract, fromAddress);
-
-    // Signs data using a specific account
-    // Sending your account password over an unsecured HTTP RPC connection is highly unsecure.
-    let unlock = await web3.eth.personal.unlockAccount(fromAddress, password, 600);
-    console.log(`unlock ${fromAddress} : ${unlock}`);
-
-    // web3.eth.personal.signTransaction if do not call unlockAccount
-    let receipt = await erc20Contract.methods.transfer(toAddress, adjustMoney).send({
-        from: fromAddress,
-        gasPrice: await resolveGasPrice(web3, gasPrice),
-        gas: gasLimit
-    });
+    await unlock(client, fromAddress, password);
+    const receipt = await sendFromNode(client, {fromAddress, to: contractAddress, data, gasPrice, gasLimit});
     console.log(`Receipt: ${JSON.stringify(receipt.blockHash, null, 4)}`);
-    await balance(erc20Contract, fromAddress);
+    await balance(token, fromAddress);
 };
 
 /**
- * transfer with private key of  fromAddress
- * @param web3
- * @param contractAddress
- * @param fromAddress
- * @param fromAddressPK
- * @param toAddress
- * @param abi
- * @param money
- * @param gasPrice
- * @param gasLimit
- * @returns {Promise<void>}
+ * transfer with private key of fromAddress
  */
-exports.transfer = async function transfer(web3, contractAddress, fromAddress, fromAddressPK, toAddress, abi, money, gasPrice, gasLimit = 210000) {
-    const erc20Contract = new web3.eth.Contract(abi, contractAddress);
+exports.transfer = async function (
+    {
+        client,
+        contractAddress,
+        fromAddress,
+        fromAddressPK,
+        toAddress,
+        abi,
+        money,
+        gasPrice,
+        gasLimit = 210000
+    }) {
+    const token = {client, contractAddress, abi};
+    const data = await encodeTransfer(token, toAddress, money);
+    await balance(token, fromAddress);
 
-    await balance(erc20Contract, fromAddress);
-    const adjustMoney = await CalcMoney(erc20Contract, money);
-    const data = erc20Contract.methods.transfer(toAddress, adjustMoney).encodeABI();
-    const nonce = await web3.eth.getTransactionCount(fromAddress);
-    const tx = await web3.eth.accounts.signTransaction({
-        nonce: web3.utils.toHex(nonce),
+    const tx = await signTransaction(client, {
+        fromAddress,
+        fromAddressPK,
         to: contractAddress, // note: this is contractAddress, not toAddress
-        value: 0,
-        gasPrice: web3.utils.toHex(await resolveGasPrice(web3, gasPrice)),
-        gasLimit: web3.utils.toHex(gasLimit),
-        data: data
-    }, fromAddressPK);
-
-    const receipt = await web3.eth.sendSignedTransaction(tx.rawTransaction);
+        data,
+        gasPrice,
+        gasLimit
+    });
+    const receipt = await sendSigned(client, tx);
     console.log(`receipt: ${JSON.stringify(receipt, null, 4)}`);
-    await balance(erc20Contract, fromAddress);
+    await balance(token, fromAddress);
 };
 
-exports.balanceOf = async function balanceOf(web3, address, contractAddress, abi) {
-    const eth = await web3.eth.getBalance(address);
-    console.log(`eth.getBalance : ${web3.utils.fromWei(eth, "ether")}`);
+exports.balanceOf = async function balanceOf(client, address, contractAddress, abi) {
+    console.log(`eth.getBalance : ${fromSmallestUnit(await client.getBalance(address), 18)}`);
     if (contractAddress && abi) {
-        const erc20Contract = new web3.eth.Contract(abi, contractAddress);
-        await balance(erc20Contract, address)
+        await balance({client, contractAddress, abi}, address);
     }
+};
+
+async function encodeTransfer(token, toAddress, money) {
+    if (!toAddress) {
+        throw new Error('to address is required');
+    }
+    const decimal = await readContract({...token, method: 'decimals'});
+    const adjustedValue = toSmallestUnit(money, decimal);
+    console.log(`CalcMoney: decimal:${decimal}, value:${money}, adjustedValue:${adjustedValue}`);
+    return encodeCall(token.abi, 'transfer', [toAddress, adjustedValue]);
 }
 
-/**
- * @return {string}
- */
-async function CalcMoney(erc20Contract, value) {
-    const decimal = await erc20Contract.methods.decimals().call();
-    const adjustedValue = toSmallestUnit(value, decimal);
-    console.log(`CalcMoney: decimal:${decimal}, value:${value}, adjustedValue:${adjustedValue}`);
-    return adjustedValue;
-}
+async function balance(token, fromAddress) {
+    const decimal = await readContract({...token, method: 'decimals'});
+    const name = await readContract({...token, method: 'name'});
+    const symbol = await readContract({...token, method: 'symbol'});
 
-async function balance(erc20Contract, fromAddress) {
-    const decimal = await erc20Contract.methods.decimals().call();
-    const name = await erc20Contract.methods.name().call();
-    const symbol = await erc20Contract.methods.symbol().call();
-
-    const balance = await erc20Contract.methods.balanceOf(fromAddress).call();
-    const adjustedBalance = balance / Math.pow(10, decimal);
-    console.log(`balance: name:${name}, symbol:${symbol}, balance:${adjustedBalance}`);
+    const balance = await readContract({...token, method: 'balanceOf', parameters: [fromAddress]});
+    console.log(`balance: name:${name}, symbol:${symbol}, balance:${fromSmallestUnit(balance, decimal)}`);
 }
