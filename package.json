@@ -27,7 +27,7 @@
   "dependencies": {
     "commander": "^5.1.0",
     "ethers": "^6.18.0",
-    "untildify": "^4.0.0",
+    "untildify": "^6.0.0",
     "web3-utils": "^1.10.4"
   },
   "devDependencies": {
