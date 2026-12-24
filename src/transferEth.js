@@ -1,13 +1,16 @@
+const {resolveGasPrice, toSmallestUnit} = require('./params');
+
 exports.transferEthByPersonalAccount = async function (
     {
         web3,
         fromAddress,
         toAddress,
-        money = "1.1",
+        money,
         password = "",
-        gasPrice = 0,
+        gasPrice,
         gasLimit = 210000
     }) {
+    const value = toSmallestUnit(money, 18);
 
     let unlock = await web3.eth.personal.unlockAccount(fromAddress, password, 600);
     console.log(`unlock ${fromAddress} : ${unlock}`);
@@ -19,11 +22,10 @@ exports.transferEthByPersonalAccount = async function (
     const receipt = await web3.eth.sendTransaction({
         from: fromAddress,
         to: toAddress,
-        value: web3.utils.toWei(money, "ether"),
-        gasPrice: web3.utils.toHex(gasPrice),
+        value,
+        gasPrice: web3.utils.toHex(await resolveGasPrice(web3, gasPrice)),
         gasLimit: web3.utils.toHex(gasLimit),
-        nonce,
-        data:web3.utils.toHex('My father is yin')
+        nonce
     });
     const afterBalanceFrom = await web3.eth.getBalance(fromAddress);
     const afterBalanceTo = await web3.eth.getBalance(toAddress);
@@ -37,18 +39,18 @@ exports.transferEth = async function (
         fromAddress,
         fromAddressPK,
         toAddress,
-        money = "1.1",
-        gasPrice = 0,
+        money,
+        gasPrice,
         gasLimit = 210000
     }) {
+    const value = toSmallestUnit(money, 18);
     const nonce = await web3.eth.getTransactionCount(fromAddress);
     const tx = await web3.eth.accounts.signTransaction({
         nonce: web3.utils.toHex(nonce),
         to: toAddress,
-        value: web3.utils.toWei(money, "ether"),
-        gasPrice: web3.utils.toHex(gasPrice),
-        gasLimit: web3.utils.toHex(gasLimit),
-        data:web3.utils.toHex('My father is yin')
+        value,
+        gasPrice: web3.utils.toHex(await resolveGasPrice(web3, gasPrice)),
+        gasLimit: web3.utils.toHex(gasLimit)
     }, fromAddressPK);
     const beforeBalance = await web3.eth.getBalance(fromAddress);
     console.log(`beforeBalance: ${web3.utils.fromWei(beforeBalance)}`);

@@ -11,6 +11,7 @@ const decodeUtil = require('./decodeTxRaw');
 const txUtil = require('./getTransaction');
 const inspect = require('./inspects');
 const signUtil = require('./signData');
+const {parseAbi, resolvePath} = require('./params');
 
 const version = require('../package.json').version;
 
@@ -43,6 +44,9 @@ program
     .option('-f, --from <address>', 'from address')
     .option('-m, --method <method>', 'contract method name')
     .option('-p, --parameters <parameters>', 'comma separated parameters', commaSeparatedList)
+    .option('-c, --contract <address>', 'contract address')
+    .option('-k, --pk <private-key>', 'from address private key')
+    .option('-a, --abi <json>', 'abi')
     .option('--config <config>', 'config file path')
     .description('call contract')
     .action(callContract);
@@ -52,6 +56,9 @@ program
     .option('-f, --from <address>', 'from address')
     .option('-m, --method <method>', 'contract method name')
     .option('-p, --parameters <parameters>', 'comma separated parameters', commaSeparatedList)
+    .option('-c, --contract <address>', 'contract address')
+    .option('-k, --pk <private-key>', 'from address private key')
+    .option('-a, --abi <json>', 'abi')
     .option('--config <config>', 'config file path')
     .description('sign and return tx')
     .action(signRawTx);
@@ -61,6 +68,8 @@ program
     .option('-f, --from <string>', 'from address')
     .option('-m, --method <string>', 'contract method name')
     .option('-p, --parameters <parameters>', 'comma separated parameters', commaSeparatedList)
+    .option('-c, --contract <address>', 'contract address')
+    .option('-a, --abi <json>', 'abi')
     .option('--config <string>', 'config file path')
     .description('call contract to get return value')
     .action(callContractReturnValue);
@@ -178,11 +187,14 @@ program
     .description('call web3 recover')
     .action(callWeb3Recover);
 
-program.parse(process.argv);
+program.parseAsync(process.argv).catch(e => {
+    console.error(`Error: ${e.message}`);
+    process.exitCode = 1;
+});
 
 function readConfig(configName = "~/tw-eth-cli-config.js") {
     let config = {};
-    const filePath = path.normalize(untildify(configName));
+    const filePath = resolvePath(configName);
     console.log(`config path: ${filePath}`);
     if (fs.existsSync(filePath)) {
         console.log(`config path exist`);
@@ -217,7 +229,7 @@ async function callWeb3Sign(cmdObj) {
     }
 
     console.log("\n--------------callWeb3Sign--------------\n");
-    console.log(`callWeb3Sign command called - privateKey: ${privateKey}, message: ${message}\n`);
+    console.log(`callWeb3Sign command called - message: ${message}\n`);
     const Web3 = require("web3");
     const web3 = new Web3(config.url);
     await signUtil.sign({web3, privateKey, message});
@@ -253,6 +265,7 @@ async function balanceOf(cmdObj) {
     if (!abi) {
         abi = config.abi;
     }
+    abi = parseAbi(abi);
 
     console.log("\n--------------balanceOf--------------\n");
     console.log(`balanceOf command called - fromAddress: ${fromAddress}, contractAddress: ${contractAddress}\n`);
@@ -343,8 +356,9 @@ async function getBlockTxs(cmdObj) {
     if (!abi) {
         abi = config.abi;
     }
+    abi = parseAbi(abi);
     console.log("\n--------------get block transactions--------------\n");
-    console.log(`getBlockTxs command called - start: ${start}, end: ${end}, filterAddress: ${filterAddress}, abi length: ${JSON.stringify(abi.length)}\n`);
+    console.log(`getBlockTxs command called - start: ${start}, end: ${end}, filterAddress: ${filterAddress}, abi length: ${abi ? abi.length : 0}\n`);
     const Web3 = require("web3");
     const web3 = new Web3(config.url);
     await txUtil.getBlockTxs(web3, start, end, filterAddress, abi);
@@ -359,8 +373,9 @@ async function getTx(cmdObj) {
     if (!abi) {
         abi = config.abi;
     }
+    abi = parseAbi(abi);
     console.log("\n--------------get transaction by hash--------------\n");
-    console.log(`getTx command called - raw: ${hash}, abi length: ${JSON.stringify(abi.length)}\n`);
+    console.log(`getTx command called - raw: ${hash}, abi length: ${abi ? abi.length : 0}\n`);
     const Web3 = require("web3");
     const web3 = new Web3(config.url);
     await txUtil.getTxHash(web3, hash, abi);
@@ -375,9 +390,10 @@ function decode(cmdObj) {
     if (!abi) {
         abi = config.abi;
     }
+    abi = parseAbi(abi);
 
     console.log("\n--------------decode--------------\n");
-    console.log(`decode command called - raw: ${raw}, abi length: ${JSON.stringify(abi.length)}\n`);
+    console.log(`decode command called - raw: ${raw}, abi length: ${abi ? abi.length : 0}\n`);
 
     decodeUtil(raw, abi);
 }
@@ -395,7 +411,7 @@ async function callWeb3(cmdObj) {
 }
 
 async function signRawTx(cmdObj) {
-    let {method, parameters, config: configName, from: fromAddress, fromAddressPK, contractAddress, abi} = cmdObj;
+    let {method, parameters, config: configName, from: fromAddress, pk: fromAddressPK, contract: contractAddress, abi} = cmdObj;
     const config = readConfig(configName);
     if (!contractAddress) {
         contractAddress = config.contractAddress;
@@ -412,6 +428,7 @@ async function signRawTx(cmdObj) {
     if (!abi) {
         abi = config.abi;
     }
+    abi = parseAbi(abi);
 
     const Web3 = require("web3");
     const web3 = new Web3(config.url);
@@ -432,7 +449,7 @@ async function signRawTx(cmdObj) {
 }
 
 async function callContract(cmdObj) {
-    let {method, parameters, config: configName, from: fromAddress, fromAddressPK, contractAddress, abi} = cmdObj;
+    let {method, parameters, config: configName, from: fromAddress, pk: fromAddressPK, contract: contractAddress, abi} = cmdObj;
     const config = readConfig(configName);
     if (!contractAddress) {
         contractAddress = config.contractAddress;
@@ -449,6 +466,7 @@ async function callContract(cmdObj) {
     if (!abi) {
         abi = config.abi;
     }
+    abi = parseAbi(abi);
 
     const Web3 = require("web3");
     const web3 = new Web3(config.url);
@@ -469,7 +487,7 @@ async function callContract(cmdObj) {
 }
 
 async function callContractReturnValue(cmdObj) {
-    let {method, parameters, config: configName, from: fromAddress, fromAddressPK, contractAddress, abi} = cmdObj;
+    let {method, parameters, config: configName, from: fromAddress, pk: fromAddressPK, contract: contractAddress, abi} = cmdObj;
     const config = readConfig(configName);
     if (!contractAddress) {
         contractAddress = config.contractAddress;
@@ -486,6 +504,7 @@ async function callContractReturnValue(cmdObj) {
     if (!abi) {
         abi = config.abi;
     }
+    abi = parseAbi(abi);
 
     const Web3 = require("web3");
     const web3 = new Web3(config.url);
@@ -514,7 +533,7 @@ async function transferEth(cmdObj) {
     if (!toAddress) {
         toAddress = config.toAddress;
     }
-    if (!money) {
+    if (money === undefined) {
         money = config.money;
     }
     if (!fromAddressPK) {
@@ -527,7 +546,7 @@ async function transferEth(cmdObj) {
     console.log("\n--------------Transfer ETH--------------\n");
     console.log(`transfer command called - fromAddress: ${fromAddress}, toAddress: ${toAddress}, money: ${money}`);
 
-    await transferEthUtil.transferEth({web3, fromAddress, fromAddressPK, toAddress, money});
+    await transferEthUtil.transferEth({web3, fromAddress, fromAddressPK, toAddress, money, gasPrice: config.gasPrice, gasLimit: config.gasLimit});
 }
 
 async function transferEthWithPassword(cmdObj) {
@@ -543,7 +562,7 @@ async function transferEthWithPassword(cmdObj) {
     if (!password) {
         password = config.password;
     }
-    if (!money) {
+    if (money === undefined) {
         money = config.money;
     }
 
@@ -553,7 +572,7 @@ async function transferEthWithPassword(cmdObj) {
     console.log("\n--------------Transfer ETH By Personal Account--------------\n");
     console.log(`transfer command called - fromAddress: ${fromAddress}, toAddress: ${toAddress}, money: ${money}, config.url: ${config.url}`);
 
-    await transferEthUtil.transferEthByPersonalAccount({web3, fromAddress, toAddress, money, password});
+    await transferEthUtil.transferEthByPersonalAccount({web3, fromAddress, toAddress, money, password, gasPrice: config.gasPrice, gasLimit: config.gasLimit});
 }
 
 async function transfer(cmdObj) {
@@ -571,10 +590,11 @@ async function transfer(cmdObj) {
     if (!abi) {
         abi = config.abi;
     }
+    abi = parseAbi(abi);
     if (!password) {
         password = config.password;
     }
-    if (!money) {
+    if (money === undefined) {
         money = config.money;
     }
     if (!fromAddressPK) {
@@ -587,7 +607,7 @@ async function transfer(cmdObj) {
     console.log("\n--------------Transfer--------------\n");
     console.log(`transfer command called - contractAddress: ${contractAddress}, fromAddress: ${fromAddress}, toAddress: ${toAddress}, money: ${money}`);
 
-    await transferUtil.transfer(web3, contractAddress, fromAddress, fromAddressPK, toAddress, abi, money);
+    await transferUtil.transfer(web3, contractAddress, fromAddress, fromAddressPK, toAddress, abi, money, config.gasPrice, config.gasLimit);
 }
 
 async function transferWithPassword(cmdObj) {
@@ -606,10 +626,11 @@ async function transferWithPassword(cmdObj) {
     if (!abi) {
         abi = config.abi;
     }
+    abi = parseAbi(abi);
     if (!password) {
         password = config.password;
     }
-    if (!money) {
+    if (money === undefined) {
         money = config.money;
     }
     if (!fromAddressPK) {
@@ -622,7 +643,7 @@ async function transferWithPassword(cmdObj) {
     console.log("\n--------------Transfer By Personal Account--------------\n");
     console.log(`transfer command called - contractAddress: ${contractAddress}, fromAddress: ${fromAddress}, toAddress: ${toAddress}, money: ${money}`);
 
-    await transferUtil.transferByPersonalAccount(web3, contractAddress, fromAddress, toAddress, abi, money, password);
+    await transferUtil.transferByPersonalAccount(web3, contractAddress, fromAddress, toAddress, abi, money, password, config.gasPrice, config.gasLimit);
 }
 
 function privateKeyToPublicKey(cmdObj) {
