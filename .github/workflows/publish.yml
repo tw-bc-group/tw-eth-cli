@@ -1,0 +1,46 @@
+# Publish to npm when a GitHub release is published, e.g. release v2.0.0 for version 2.0.0 in package.json.
+#
+# It uses trusted publishing, so there is no npm token to store: https://docs.npmjs.com/trusted-publishers
+# The package settings on npmjs.com need a trusted publisher for this repository and publish.yml,
+# which allows "npm publish". Renaming this file breaks publishing until that is updated.
+name: publish
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
+  publish:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # required for trusted publishing
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Check that the release tag matches package.json
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ "$TAG" != "v$version" ]; then
+            echo "::error::release tag is $TAG, but package.json has version $version, expected tag v$version"
+            exit 1
+          fi
+          # a pre-release such as 2.1.0-beta.1 must not become the default version
+          case "$version" in
+            *-*) echo "DIST_TAG=next" >> "$GITHUB_ENV" ;;
+            *) echo "DIST_TAG=latest" >> "$GITHUB_ENV" ;;
+          esac
+      - run: npm publish --tag "$DIST_TAG"
