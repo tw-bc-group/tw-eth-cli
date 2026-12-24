@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-const path = require('path');
-const untildify = require('untildify');
 const fs = require('fs');
 const program = require('commander');
 const transferUtil = require('./transfer');
@@ -12,7 +10,7 @@ const txUtil = require('./getTransaction');
 const inspect = require('./inspects');
 const signUtil = require('./signData');
 const {connect, closeAll} = require('./client');
-const {parseAbi, resolvePath} = require('./params');
+const {mergeOptions, resolvePath} = require('./params');
 
 const version = require('../package.json').version;
 
@@ -132,7 +130,7 @@ program
 program
     .command('pool')
     .option('-c, --cmd <string>', 'content | inspect | status')
-    .option('-u, --url <string>', 'url use by web3')
+    .option('-u, --url <string>', 'url of the node')
     .option('--config <string>', 'config url')
     .description('get transaction pool')
     .action(txPool);
@@ -168,9 +166,9 @@ program
 
 program
     .command('utils')
-    .option('-m, --method <method>', 'web3 utils method name')
+    .option('-m, --method <method>', 'web3-utils method name')
     .option('-p, --parameters <parameters>', 'comma separated parameters', commaSeparatedList)
-    .description('call web3 utils')
+    .description('call web3-utils')
     .action(callWeb3);
 
 program
@@ -178,15 +176,18 @@ program
     .option('-m, --message <message>', 'message')
     .option('-k, --privateKey <private-key>', 'private-key')
     .option('--config <string>', 'config url')
-    .description('call web3 sign')
+    .description('sign message')
     .action(callWeb3Sign);
 
 program
     .command('recover')
     .option('-m, --message <message>', 'message')
     .option('-s, --signature <signature>', 'signature')
-    .description('call web3 recover')
+    .description('recover address from message and signature')
     .action(callWeb3Recover);
+
+const NODE = ['url', 'gasPrice', 'gasLimit'];
+const CONTRACT_CALL = [...NODE, 'contractAddress', 'fromAddress', 'fromAddressPK', 'method', 'abi'];
 
 program.parseAsync(process.argv).catch(e => {
     console.error(`Error: ${e.message}`);
@@ -204,13 +205,16 @@ function readConfig(configName = "~/tw-eth-cli-config.js") {
     return config;
 }
 
-async function callWeb3Recover(cmdObj) {
-    let {message, signature, config: configName} = cmdObj;
-    const config = readConfig(configName);
+/**
+ * Read the named parameters from the command line, or else from the config file.
+ */
+function readParams(cmdObj, names) {
+    return mergeOptions(cmdObj.opts(), readConfig(cmdObj.config), names);
+}
 
-    if (!message) {
-        message = config.message;
-    }
+async function callWeb3Recover(cmdObj) {
+    const {message} = readParams(cmdObj, ['message']);
+    const {signature} = cmdObj;
 
     console.log("\n--------------callWeb3Recover--------------\n");
     console.log(`callWeb3Recover command called - signature: ${signature}, message: ${message}\n`);
@@ -218,14 +222,7 @@ async function callWeb3Recover(cmdObj) {
 }
 
 async function callWeb3Sign(cmdObj) {
-    let {message, privateKey, config: configName} = cmdObj;
-    const config = readConfig(configName);
-    if (!privateKey) {
-        privateKey = config.privateKey;
-    }
-    if (!message) {
-        message = config.message;
-    }
+    const {message, privateKey} = readParams(cmdObj, ['message', 'privateKey']);
 
     console.log("\n--------------callWeb3Sign--------------\n");
     console.log(`callWeb3Sign command called - message: ${message}\n`);
@@ -233,12 +230,11 @@ async function callWeb3Sign(cmdObj) {
 }
 
 async function importKeyStore(cmdObj) {
-    let {file, config: configName, password} = cmdObj;
-    const config = readConfig(configName);
-    let filePath = path.normalize(untildify(file));
-    if (!path.isAbsolute(file)) {
-        filePath = path.normalize(untildify(path.join(process.cwd(), file)));
+    const {file, password} = cmdObj;
+    if (!file) {
+        throw new Error('keystore file is required, set it with -f <key.json>');
     }
+    const filePath = resolvePath(file);
     console.log(`importKeyStore path: ${filePath}`);
     const {Wallet} = require('ethers');
     const {address, privateKey, signingKey} = Wallet.fromEncryptedJsonSync(fs.readFileSync(filePath, 'utf8'), password);
@@ -247,31 +243,15 @@ async function importKeyStore(cmdObj) {
 }
 
 async function balanceOf(cmdObj) {
-    let {fromAddress, contractAddress, abi, config: configName} = cmdObj;
-    const config = readConfig(configName);
-    if (!fromAddress) {
-        fromAddress = config.fromAddress;
-    }
-    if (!contractAddress) {
-        contractAddress = config.contractAddress;
-    }
-    if (!abi) {
-        abi = config.abi;
-    }
-    abi = parseAbi(abi);
+    const {url, fromAddress, contractAddress, abi} = readParams(cmdObj, ['url', 'fromAddress', 'contractAddress', 'abi']);
 
     console.log("\n--------------balanceOf--------------\n");
     console.log(`balanceOf command called - fromAddress: ${fromAddress}, contractAddress: ${contractAddress}\n`);
-    const client = connect(config.url);
-    await transferUtil.balanceOf(client, fromAddress, contractAddress, abi)
+    await transferUtil.balanceOf(connect(url), fromAddress, contractAddress, abi);
 }
 
 async function recoverTx(cmdObj) {
-    let {raw, config: configName} = cmdObj;
-    const config = readConfig(configName);
-    if (!raw) {
-        raw = config.raw;
-    }
+    const {raw} = readParams(cmdObj, ['raw']);
 
     console.log("\n--------------recoverTx--------------\n");
     console.log(`recoverTx command called - raw: ${raw}\n`);
@@ -281,14 +261,8 @@ async function recoverTx(cmdObj) {
 }
 
 async function txPool(cmdObj) {
-    let {cmd, url, config: configName} = cmdObj
-    const config = readConfig(configName);
-    if (!cmd) {
-        cmd = config.cmd;
-    }
-    if (!url) {
-        url = config.url;
-    }
+    const {cmd, url} = readParams(cmdObj, ['cmd', 'url']);
+
     console.log("\n--------------txPool--------------\n");
     console.log(`txPool command called - cmd: ${cmd}, url: ${url}\n`);
     const method = ["content", "inspect", "status"].includes(cmd) ? cmd : "content";
@@ -297,301 +271,88 @@ async function txPool(cmdObj) {
 }
 
 async function getBlockTxs(cmdObj) {
-    let {start, end, filterAddress, abi, config: configName} = cmdObj
-    const config = readConfig(configName);
-    if (!start) {
-        start = config.start;
-    }
-    if (!end) {
-        end = config.end;
-    }
-    if (!filterAddress) {
-        filterAddress = config.filterAddress;
-    }
-    if (!abi) {
-        abi = config.abi;
-    }
-    abi = parseAbi(abi);
+    const {url, start, end, filterAddress, abi} = readParams(cmdObj, ['url', 'start', 'end', 'filterAddress', 'abi']);
+
     console.log("\n--------------get block transactions--------------\n");
     console.log(`getBlockTxs command called - start: ${start}, end: ${end}, filterAddress: ${filterAddress}, abi length: ${abi ? abi.length : 0}\n`);
-    const client = connect(config.url);
-    await txUtil.getBlockTxs(client, start, end, filterAddress, abi);
+    await txUtil.getBlockTxs(connect(url), start, end, filterAddress, abi);
 }
 
 async function getTx(cmdObj) {
-    let {hash, abi, config: configName} = cmdObj;
-    const config = readConfig(configName);
-    if (!hash) {
-        hash = config.hash;
-    }
-    if (!abi) {
-        abi = config.abi;
-    }
-    abi = parseAbi(abi);
+    const {url, hash, abi} = readParams(cmdObj, ['url', 'hash', 'abi']);
+
     console.log("\n--------------get transaction by hash--------------\n");
     console.log(`getTx command called - raw: ${hash}, abi length: ${abi ? abi.length : 0}\n`);
-    const client = connect(config.url);
-    await txUtil.getTxHash(client, hash, abi);
+    await txUtil.getTxHash(connect(url), hash, abi);
 }
 
 function decode(cmdObj) {
-    let {raw, abi, config: configName} = cmdObj;
-    const config = readConfig(configName);
-    if (!raw) {
-        raw = config.raw;
-    }
-    if (!abi) {
-        abi = config.abi;
-    }
-    abi = parseAbi(abi);
+    const {raw, abi} = readParams(cmdObj, ['raw', 'abi']);
 
     console.log("\n--------------decode--------------\n");
     console.log(`decode command called - raw: ${raw}, abi length: ${abi ? abi.length : 0}\n`);
-
     decodeUtil.decode(raw, abi);
 }
 
 async function callWeb3(cmdObj) {
-    let {method, parameters} = cmdObj;
+    const {method, parameters} = cmdObj;
     console.log("\n--------------callWeb3--------------\n");
-    await callWeb3Utils.callWeb3Utils({
-        web3Utils: require('web3-utils'),
-        method,
-        parameters
-    });
+    await callWeb3Utils.callWeb3Utils({web3Utils: require('web3-utils'), method, parameters});
 }
 
 async function signRawTx(cmdObj) {
-    let {method, parameters, config: configName, from: fromAddress, pk: fromAddressPK, contract: contractAddress, abi} = cmdObj;
-    const config = readConfig(configName);
-    if (!contractAddress) {
-        contractAddress = config.contractAddress;
-    }
-    if (!fromAddressPK) {
-        fromAddressPK = config.fromAddressPK;
-    }
-    if (!fromAddress) {
-        fromAddress = config.fromAddress;
-    }
-    if (!method) {
-        method = config.method;
-    }
-    if (!abi) {
-        abi = config.abi;
-    }
-    abi = parseAbi(abi);
-
-    const client = connect(config.url);
+    const {url, ...params} = readParams(cmdObj, CONTRACT_CALL);
 
     console.log("\n--------------signRawTx--------------\n");
-
-    await callContractUtil.signRawTx({
-        client,
-        contractAddress,
-        method,
-        fromAddress,
-        fromAddressPK,
-        abi,
-        parameters,
-        gasPrice: config.gasPrice,
-        gasLimit: config.gasLimit
-    });
+    await callContractUtil.signRawTx({client: connect(url), ...params, parameters: cmdObj.parameters});
 }
 
 async function callContract(cmdObj) {
-    let {method, parameters, config: configName, from: fromAddress, pk: fromAddressPK, contract: contractAddress, abi} = cmdObj;
-    const config = readConfig(configName);
-    if (!contractAddress) {
-        contractAddress = config.contractAddress;
-    }
-    if (!fromAddressPK) {
-        fromAddressPK = config.fromAddressPK;
-    }
-    if (!fromAddress) {
-        fromAddress = config.fromAddress;
-    }
-    if (!method) {
-        method = config.method;
-    }
-    if (!abi) {
-        abi = config.abi;
-    }
-    abi = parseAbi(abi);
-
-    const client = connect(config.url);
+    const {url, ...params} = readParams(cmdObj, CONTRACT_CALL);
 
     console.log("\n--------------callContract--------------\n");
-
-    await callContractUtil.callContract({
-        client,
-        contractAddress,
-        method,
-        fromAddress,
-        fromAddressPK,
-        abi,
-        parameters,
-        gasPrice: config.gasPrice,
-        gasLimit: config.gasLimit
-    });
+    await callContractUtil.callContract({client: connect(url), ...params, parameters: cmdObj.parameters});
 }
 
 async function callContractReturnValue(cmdObj) {
-    let {method, parameters, config: configName, from: fromAddress, pk: fromAddressPK, contract: contractAddress, abi} = cmdObj;
-    const config = readConfig(configName);
-    if (!contractAddress) {
-        contractAddress = config.contractAddress;
-    }
-    if (!fromAddressPK) {
-        fromAddressPK = config.fromAddressPK;
-    }
-    if (!fromAddress) {
-        fromAddress = config.fromAddress;
-    }
-    if (!method) {
-        method = config.method;
-    }
-    if (!abi) {
-        abi = config.abi;
-    }
-    abi = parseAbi(abi);
-
-    const client = connect(config.url);
+    const {url, ...params} = readParams(cmdObj, CONTRACT_CALL);
 
     console.log("\n--------------callContract--------------\n");
-
-    await callContractUtil.callContractReturnValue({
-        client,
-        contractAddress,
-        method,
-        fromAddress,
-        fromAddressPK,
-        abi,
-        parameters,
-        gasPrice: config.gasPrice,
-        gasLimit: config.gasLimit
-    });
+    await callContractUtil.callContractReturnValue({client: connect(url), ...params, parameters: cmdObj.parameters});
 }
 
 async function transferEth(cmdObj) {
-    let {from: fromAddress, pk: fromAddressPK, to: toAddress, money, config: configName} = cmdObj;
-    const config = readConfig(configName);
-    if (!fromAddress) {
-        fromAddress = config.fromAddress;
-    }
-    if (!toAddress) {
-        toAddress = config.toAddress;
-    }
-    if (money === undefined) {
-        money = config.money;
-    }
-    if (!fromAddressPK) {
-        fromAddressPK = config.fromAddressPK;
-    }
-
-    const client = connect(config.url);
+    const {url, ...params} = readParams(cmdObj, [...NODE, 'fromAddress', 'fromAddressPK', 'toAddress', 'money']);
 
     console.log("\n--------------Transfer ETH--------------\n");
-    console.log(`transfer command called - fromAddress: ${fromAddress}, toAddress: ${toAddress}, money: ${money}`);
-
-    await transferEthUtil.transferEth({client, fromAddress, fromAddressPK, toAddress, money, gasPrice: config.gasPrice, gasLimit: config.gasLimit});
+    console.log(`transfer command called - fromAddress: ${params.fromAddress}, toAddress: ${params.toAddress}, money: ${params.money}`);
+    await transferEthUtil.transferEth({client: connect(url), ...params});
 }
 
 async function transferEthWithPassword(cmdObj) {
-    let {from: fromAddress, to: toAddress, money, password, config: configName} = cmdObj;
-    const config = readConfig(configName);
-
-    if (!fromAddress) {
-        fromAddress = config.fromAddress;
-    }
-    if (!toAddress) {
-        toAddress = config.toAddress;
-    }
-    if (!password) {
-        password = config.password;
-    }
-    if (money === undefined) {
-        money = config.money;
-    }
-
-    const client = connect(config.url);
+    const {url, ...params} = readParams(cmdObj, [...NODE, 'fromAddress', 'toAddress', 'money', 'password']);
 
     console.log("\n--------------Transfer ETH By Personal Account--------------\n");
-    console.log(`transfer command called - fromAddress: ${fromAddress}, toAddress: ${toAddress}, money: ${money}, config.url: ${config.url}`);
-
-    await transferEthUtil.transferEthByPersonalAccount({client, fromAddress, toAddress, money, password, gasPrice: config.gasPrice, gasLimit: config.gasLimit});
+    console.log(`transfer command called - fromAddress: ${params.fromAddress}, toAddress: ${params.toAddress}, money: ${params.money}, config.url: ${url}`);
+    await transferEthUtil.transferEthByPersonalAccount({client: connect(url), ...params});
 }
 
 async function transfer(cmdObj) {
-    let {contract: contractAddress, from: fromAddress, pk: fromAddressPK, to: toAddress, abi, money, password, config: configName} = cmdObj;
-    const config = readConfig(configName);
-    if (!contractAddress) {
-        contractAddress = config.contractAddress;
-    }
-    if (!fromAddress) {
-        fromAddress = config.fromAddress;
-    }
-    if (!toAddress) {
-        toAddress = config.toAddress;
-    }
-    if (!abi) {
-        abi = config.abi;
-    }
-    abi = parseAbi(abi);
-    if (!password) {
-        password = config.password;
-    }
-    if (money === undefined) {
-        money = config.money;
-    }
-    if (!fromAddressPK) {
-        fromAddressPK = config.fromAddressPK;
-    }
-
-    const client = connect(config.url);
+    const {url, ...params} = readParams(cmdObj, [...NODE, 'contractAddress', 'fromAddress', 'fromAddressPK', 'toAddress', 'abi', 'money']);
 
     console.log("\n--------------Transfer--------------\n");
-    console.log(`transfer command called - contractAddress: ${contractAddress}, fromAddress: ${fromAddress}, toAddress: ${toAddress}, money: ${money}`);
-
-    await transferUtil.transfer({client, contractAddress, fromAddress, fromAddressPK, toAddress, abi, money, gasPrice: config.gasPrice, gasLimit: config.gasLimit});
+    console.log(`transfer command called - contractAddress: ${params.contractAddress}, fromAddress: ${params.fromAddress}, toAddress: ${params.toAddress}, money: ${params.money}`);
+    await transferUtil.transfer({client: connect(url), ...params});
 }
 
 async function transferWithPassword(cmdObj) {
-    let {contract: contractAddress, from: fromAddress, pk: fromAddressPK, to: toAddress, abi, money, password, config: configName} = cmdObj;
-    const config = readConfig(configName);
-
-    if (!contractAddress) {
-        contractAddress = config.contractAddress;
-    }
-    if (!fromAddress) {
-        fromAddress = config.fromAddress;
-    }
-    if (!toAddress) {
-        toAddress = config.toAddress;
-    }
-    if (!abi) {
-        abi = config.abi;
-    }
-    abi = parseAbi(abi);
-    if (!password) {
-        password = config.password;
-    }
-    if (money === undefined) {
-        money = config.money;
-    }
-    if (!fromAddressPK) {
-        fromAddressPK = config.fromAddressPK;
-    }
-
-    const client = connect(config.url);
+    const {url, ...params} = readParams(cmdObj, [...NODE, 'contractAddress', 'fromAddress', 'toAddress', 'abi', 'money', 'password']);
 
     console.log("\n--------------Transfer By Personal Account--------------\n");
-    console.log(`transfer command called - contractAddress: ${contractAddress}, fromAddress: ${fromAddress}, toAddress: ${toAddress}, money: ${money}`);
-
-    await transferUtil.transferByPersonalAccount({client, contractAddress, fromAddress, toAddress, abi, money, password, gasPrice: config.gasPrice, gasLimit: config.gasLimit});
+    console.log(`transfer command called - contractAddress: ${params.contractAddress}, fromAddress: ${params.fromAddress}, toAddress: ${params.toAddress}, money: ${params.money}`);
+    await transferUtil.transferByPersonalAccount({client: connect(url), ...params});
 }
 
 function privateKeyToPublicKey(cmdObj) {
-    let {privateKey: privateKey} = cmdObj;
-
-    console.log(JSON.stringify(inspect.privateKeyToPublicKey(privateKey), null, 4));
+    console.log(JSON.stringify(inspect.privateKeyToPublicKey(cmdObj.privateKey), null, 4));
 }

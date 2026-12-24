@@ -10,7 +10,7 @@ English / [中文](./README.zh.md)
 
 `npm install tw-eth-cli -g`
 
-Node.js 20.19 or later is required.
+Node.js 22.12 or later is required.
 
 ### 2. config
 
@@ -127,10 +127,29 @@ tw-eth-cli recover -m <message> -s <signature>
 tw-eth-cli inspect -k <privateKey>
 ```
 
-### 17 Sign and return transaction
+### 17. Sign and return transaction
 
 ```bash
 tw-eth-cli signRawTx -m <method> -p <parameters>
 ```
 
 after get raw tx, you can use decode cmd to parse it.
+
+### 18. Call web3-utils
+
+`tw-eth-cli utils -m <method> -p <parameter1>,<parameter2>`
+
+```bash
+tw-eth-cli utils -m toWei -p 1.1
+tw-eth-cli utils -m toChecksumAddress -p <address>
+```
+
+> Parameters are passed as strings, see the [web3-utils 1.x docs](https://web3js.readthedocs.io/en/v1.10.0/web3-utils.html) for the methods.
+
+### Upgrade from 1.x to 2.0
+
+- Node.js 22.12 or later is required.
+- The amount is required for every transfer, it no longer defaults to 1.1.
+- gasPrice defaults to the value reported by the node instead of 0. Set `gasPrice: 0` in the config file for gas free chains.
+- `decode` and `recoverTx` show amounts and gas as decimals, and the output of `keystore` has changed.
+- A failed command prints a short error and exits with 1.

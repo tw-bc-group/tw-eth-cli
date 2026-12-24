@@ -1,17 +1,20 @@
 {
   "name": "tw-eth-cli",
-  "version": "1.0.18",
+  "version": "2.0.0",
   "description": "a simple cli tool for eth,quorum ",
   "main": "./src/index.js",
   "bin": {
     "tw-eth-cli": "./src/index.js"
   },
+  "files": [
+    "src"
+  ],
   "scripts": {
     "test": "mocha"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/tw-bc-group/eth-cli.git"
+    "url": "git+https://github.com/tw-bc-group/tw-eth-cli.git"
   },
   "keywords": [
     "eth",
@@ -21,9 +24,9 @@
   "author": "yin.shen",
   "license": "ISC",
   "bugs": {
-    "url": "https://github.com/tw-bc-group/eth-cli/issues"
+    "url": "https://github.com/tw-bc-group/tw-eth-cli/issues"
   },
-  "homepage": "https://github.com/tw-bc-group/eth-cli#readme",
+  "homepage": "https://github.com/tw-bc-group/tw-eth-cli#readme",
   "dependencies": {
     "commander": "^5.1.0",
     "ethers": "^6.18.0",
@@ -35,9 +38,6 @@
     "mocha": "^12.0.3"
   },
   "engines": {
-    "node": ">=20.19"
-  },
-  "resolutions": {
-    "strip-json-comments": "5.0.3"
+    "node": ">=22.12"
   }
 }

@@ -51,6 +51,26 @@ exports.parseAbi = function (abi) {
     return parsed;
 };
 
+// options which are named differently in the config file
+const OPTION_NAMES = {fromAddress: 'from', toAddress: 'to', fromAddressPK: 'pk', contractAddress: 'contract'};
+
+/**
+ * Pick the named parameters. The command line has priority over the config file.
+ */
+exports.mergeOptions = function (options, config, names) {
+    const params = {};
+    for (const name of names) {
+        const option = options[name] !== undefined ? options[name] : options[OPTION_NAMES[name]];
+        // an empty option falls back to the config, except money: -m "$UNSET" must not transfer another amount
+        const isSet = name === 'money' ? option !== undefined : Boolean(option);
+        params[name] = isSet ? option : config[name];
+    }
+    if (names.includes('abi')) {
+        params.abi = exports.parseAbi(params.abi);
+    }
+    return params;
+};
+
 /**
  * Resolve ~ and paths relative to the current directory.
  */
