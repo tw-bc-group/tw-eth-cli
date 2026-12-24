@@ -1,3 +1,5 @@
+const {resolveGasPrice, toSmallestUnit} = require('./params');
+
 /**
  * transfer By Personal Account, you should confirm account in your geth
  * @param web3
@@ -7,10 +9,13 @@
  * @param abi
  * @param money
  * @param password
+ * @param gasPrice
+ * @param gasLimit
  * @returns {Promise<void>}
  */
-exports.transferByPersonalAccount = async function transfer(web3, contractAddress, fromAddress, toAddress, abi, money = "1.1", password = "") {
+exports.transferByPersonalAccount = async function transfer(web3, contractAddress, fromAddress, toAddress, abi, money, password = "", gasPrice, gasLimit = 210000) {
     const erc20Contract = new web3.eth.Contract(abi, contractAddress, {from: fromAddress});
+    const adjustMoney = await CalcMoney(erc20Contract, money);
 
     await balance(erc20Contract, fromAddress);
 
@@ -20,8 +25,11 @@ exports.transferByPersonalAccount = async function transfer(web3, contractAddres
     console.log(`unlock ${fromAddress} : ${unlock}`);
 
     // web3.eth.personal.signTransaction if do not call unlockAccount
-    const adjustMoney = await CalcMoney(erc20Contract, money);
-    let receipt = await erc20Contract.methods.transfer(toAddress, CalcMoney(erc20Contract, adjustMoney)).send({from: fromAddress});
+    let receipt = await erc20Contract.methods.transfer(toAddress, adjustMoney).send({
+        from: fromAddress,
+        gasPrice: await resolveGasPrice(web3, gasPrice),
+        gas: gasLimit
+    });
     console.log(`Receipt: ${JSON.stringify(receipt.blockHash, null, 4)}`);
     await balance(erc20Contract, fromAddress);
 };
@@ -39,7 +47,7 @@ exports.transferByPersonalAccount = async function transfer(web3, contractAddres
  * @param gasLimit
  * @returns {Promise<void>}
  */
-exports.transfer = async function transfer(web3, contractAddress, fromAddress, fromAddressPK, toAddress, abi, money = "1.1", gasPrice = 0, gasLimit = 210000) {
+exports.transfer = async function transfer(web3, contractAddress, fromAddress, fromAddressPK, toAddress, abi, money, gasPrice, gasLimit = 210000) {
     const erc20Contract = new web3.eth.Contract(abi, contractAddress);
 
     await balance(erc20Contract, fromAddress);
@@ -50,7 +58,7 @@ exports.transfer = async function transfer(web3, contractAddress, fromAddress, f
         nonce: web3.utils.toHex(nonce),
         to: contractAddress, // note: this is contractAddress, not toAddress
         value: 0,
-        gasPrice: web3.utils.toHex(gasPrice),
+        gasPrice: web3.utils.toHex(await resolveGasPrice(web3, gasPrice)),
         gasLimit: web3.utils.toHex(gasLimit),
         data: data
     }, fromAddressPK);
@@ -74,9 +82,7 @@ exports.balanceOf = async function balanceOf(web3, address, contractAddress, abi
  */
 async function CalcMoney(erc20Contract, value) {
     const decimal = await erc20Contract.methods.decimals().call();
-    let adjustedValue = value * Math.pow(10, decimal);
-    // issue：不支持传入小数点
-    adjustedValue = adjustedValue.toFixed(0);
+    const adjustedValue = toSmallestUnit(value, decimal);
     console.log(`CalcMoney: decimal:${decimal}, value:${value}, adjustedValue:${adjustedValue}`);
     return adjustedValue;
 }

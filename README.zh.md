@@ -25,6 +25,8 @@
 | password | 如果使用 personal 账户可以指定密码 | 
 | money | 转账的金额，转 ETH，ERC20 会用到 |
 | abi | 和合约交互，解析交易会用到 |
+| gasPrice | 单位 wei，不填则使用节点返回的 gas price；免 gas 的链（如 quorum）可设为 0 |
+| gasLimit | 默认 210000 |
  
 
 ### 3. 查看命令基本信息
@@ -48,6 +50,8 @@
 `tw-eth-cli transfer -t <address> -m <money>` 
 
 > 注意这里是转账 ERC20，如果想转 ETH，可以使用 MetaMask，或者使用 transferEth 命令
+
+> 转账必须用 `-m` 或 config 中的 `money` 指定金额，没有默认值。
 
 ### 6. decode raw transaction
 
@@ -104,6 +108,8 @@
 `tw-eth-cli callContract -m <method name> -p <parameter1>,<parameter2> --config <config file path>`
 
 `tw-eth-cli callContractReturnValue -m <method name> -p <parameter1>,<parameter2> --config <config file path>`
+
+合约地址、私钥、abi 也可以在命令行中指定：`-c <address>`、`-k <privateKey>`（只读的 callContractReturnValue 不需要）、`-a '<abi json>'`。
 
 ### 16. Sign and verify
 

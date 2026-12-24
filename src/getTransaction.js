@@ -5,7 +5,7 @@ async function getTxHash(web3, hash, abi) {
     console.log(`input : ${JSON.stringify(input, null, 4)}`);
     const receipt = await web3.eth.getTransactionReceipt(hash);
     console.log(`receipt : ${JSON.stringify(receipt, null, 4)}`);
-    if (receipt && receipt.logs) {
+    if (abi && receipt && receipt.logs) {
         const abiDecoder = require('abi-decoder');
         abiDecoder.addABI(abi);
         const decodedLogs = abiDecoder.decodeLogs(receipt.logs);
@@ -26,6 +26,10 @@ exports.getBlockTxs = async function getBlockTxs(web3, startBlockNumber, endBloc
         startBlockNumber = endBlockNumber - 100;
         console.log("Using startBlockNumber: " + startBlockNumber);
     }
+    // block numbers from the command line are strings, compare them as numbers
+    startBlockNumber = Number(startBlockNumber);
+    endBlockNumber = Number(endBlockNumber);
+    const filter = filterAddress && filterAddress !== "*" ? filterAddress.toLowerCase() : null;
     for (let i = endBlockNumber; i >= startBlockNumber; i--) {
         if (i % 1000 === 0) {
             console.log("Searching block " + i);
@@ -33,7 +37,7 @@ exports.getBlockTxs = async function getBlockTxs(web3, startBlockNumber, endBloc
         const block = await web3.eth.getBlock(i, true);
         if (block != null && block.transactions != null) {
             for (const e of block.transactions) {
-                if (!filterAddress || filterAddress === "*" || filterAddress === e.from || filterAddress === e.to) {
+                if (!filter || [e.from, e.to].some(address => address && address.toLowerCase() === filter)) {
                     await getTxHash(web3, e.hash, abi);
                 }
             }

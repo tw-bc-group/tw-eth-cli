@@ -26,6 +26,8 @@ default config path is `~/tw-eth-cli-config.js`
 | password | transfer by personal account | 
 | money | how many tokens to transfer  |
 | abi | abi of contract |
+| gasPrice | in wei, defaults to the gas price reported by the node, set 0 for gas free chains such as quorum |
+| gasLimit | defaults to 210000 |
  
  
  
@@ -48,6 +50,8 @@ default config path is `~/tw-eth-cli-config.js`
 `tw-eth-cli transfer -t <address> -m <money>` 
 
 > this command design for ERC20, if you want to transfer ETH, please use transferEth
+
+> The amount is required for every transfer command, by `-m` or `money` in the config file. There is no default.
 
 ### 6. decode raw transaction
 
@@ -105,6 +109,8 @@ default size is 100.
 
 `tw-eth-cli callContractReturnValue -m <method name> -p <parameter1>,<parameter2> --config <config file path>`
 
+
+Contract address, private key and abi can also be set on the command line: `-c <address>`, `-k <privateKey>` (not needed by callContractReturnValue, which is read only) and `-a '<abi json>'`.
 
 ### 16. Sign and verify
 

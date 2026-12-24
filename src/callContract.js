@@ -1,3 +1,5 @@
+const {resolveGasPrice} = require('./params');
+
 exports.callContract = async function callContract({
                                                        web3,
                                                        contractAddress,
@@ -6,7 +8,7 @@ exports.callContract = async function callContract({
                                                        fromAddressPK,
                                                        abi,
                                                        parameters = [],
-                                                       gasPrice = 0,
+                                                       gasPrice,
                                                        gasLimit = 210000
                                                    }) {
     const tx = await signRawTx({
@@ -32,7 +34,7 @@ async function signRawTx({
                              fromAddressPK,
                              abi,
                              parameters = [],
-                             gasPrice = 0,
+                             gasPrice,
                              gasLimit = 210000
                          }) {
 
@@ -44,7 +46,7 @@ async function signRawTx({
         nonce: web3.utils.toHex(nonce),
         to: contractAddress, // note: this is contractAddress, not toAddress
         value: 0,
-        gasPrice: web3.utils.toHex(gasPrice),
+        gasPrice: web3.utils.toHex(await resolveGasPrice(web3, gasPrice)),
         gasLimit: web3.utils.toHex(gasLimit),
         data: data
     }, fromAddressPK);
@@ -65,7 +67,7 @@ exports.callContractReturnValue = async function ({
                                                       fromAddressPK,
                                                       abi,
                                                       parameters = [],
-                                                      gasPrice = 0,
+                                                      gasPrice,
                                                       gasLimit = 210000
                                                   }) {
 
