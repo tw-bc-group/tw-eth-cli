@@ -28,7 +28,7 @@
   },
   "homepage": "https://github.com/tw-bc-group/tw-eth-cli#readme",
   "dependencies": {
-    "commander": "^5.1.0",
+    "commander": "^15.1.0",
     "ethers": "^6.18.0",
     "web3-utils": "^1.10.4"
   },
